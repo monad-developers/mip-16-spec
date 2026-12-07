@@ -581,27 +581,16 @@ export function nextFromBlock(order: Order | undefined, cursorBlock: BlockRef): 
   return toQuantity(order === "desc" ? n - 1n : n + 1n);
 }
 
-/** Merges consecutive pages into one result. Related objects that occur on more than one page occur one time. */
-export function mergePages(method: string, pages: QueryResult[]): QueryResult {
+/**
+ * Merges consecutive pages into one result by concatenating each array. Pages cover disjoint block ranges, and each
+ * related object belongs to one block, so a related object occurs on one page only. The merge does not remove
+ * duplicates: the comparison with the expected result reports a server that repeats an object on two pages.
+ */
+export function mergePages(pages: QueryResult[]): QueryResult {
   const first = pages[0]!;
   const last = pages[pages.length - 1]!;
-  const { primary } = METHODS[method]!;
   const data: QueryResult["data"] = {};
-  for (const key of Object.keys(first.data)) {
-    const rows = pages.flatMap((p) => p.data[key] ?? []);
-    const join = key === primary ? undefined : JOIN_KEYS[key];
-    if (!join) {
-      data[key] = rows;
-      continue;
-    }
-    const seen = new Set<string>();
-    data[key] = rows.filter((r) => {
-      const id = String(r[join.related]);
-      if (seen.has(id)) return false;
-      seen.add(id);
-      return true;
-    });
-  }
+  for (const key of Object.keys(first.data)) data[key] = pages.flatMap((p) => p.data[key] ?? []);
   return { data, fromBlock: first.fromBlock, toBlock: first.toBlock, cursorBlock: last.cursorBlock };
 }
 
@@ -694,7 +683,7 @@ export async function collectPages(
     pages.push(next);
     page = next;
   }
-  return { result: mergePages(method, pages), pages: pages.length, problems };
+  return { result: mergePages(pages), pages: pages.length, problems };
 }
 
 // Comparison
